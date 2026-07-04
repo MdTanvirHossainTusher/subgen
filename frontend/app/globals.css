@@ -1,0 +1,193 @@
+:root {
+  --booth: #e9eaee;        /* page: cool projection-booth grey */
+  --panel: #ffffff;
+  --ink: #23262e;
+  --ink-soft: #5a5f6b;
+  --line: #d3d6dd;
+  --screen: #101218;       /* dark lives only inside the "screen" */
+  --letterbox: #000000;
+  --cue: #ffe873;          /* classic burned-in subtitle yellow */
+  --accent: #8a6d00;       /* amber, darkened for contrast on light bg */
+  --accent-ink: #ffffff;
+  --ok: #2c7a4b;
+  --err: #b3362c;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--booth);
+  color: var(--ink);
+  font-family: var(--sans);
+  line-height: 1.55;
+}
+main { max-width: 780px; margin: 0 auto; padding: 40px 20px 80px; }
+
+.wordmark { font-size: 15px; font-weight: 700; letter-spacing: 0.22em; text-transform: uppercase; }
+.wordmark span { color: var(--accent); }
+.tag { color: var(--ink-soft); font-size: 14px; margin-top: 2px; }
+
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin: 34px 0 10px;
+}
+
+/* ---- The screen: letterboxed hero with live subtitle preview ---- */
+.screen {
+  margin-top: 26px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--letterbox);
+  box-shadow: 0 12px 32px rgba(16, 18, 24, 0.25);
+}
+.screen .picture {
+  height: 190px;
+  background:
+    radial-gradient(120% 90% at 50% 8%, #2a3040 0%, var(--screen) 62%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 18px;
+  position: relative;
+}
+.screen .subtitle-line {
+  color: var(--cue);
+  font-size: 21px;
+  font-weight: 600;
+  text-align: center;
+  max-width: 82%;
+  text-shadow: 0 2px 3px rgba(0,0,0,0.9), 0 0 12px rgba(0,0,0,0.7);
+  animation: cue-in 0.35s ease;
+}
+@keyframes cue-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .screen .subtitle-line { animation: none; }
+}
+.screen .bar {
+  height: 26px;
+  background: var(--letterbox);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  color: #8f93a0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+}
+
+/* ---- Cards ---- */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 22px;
+}
+.drop {
+  border: 1.5px dashed var(--line);
+  border-radius: 6px;
+  padding: 30px 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.drop:hover, .drop.armed { border-color: var(--accent); background: #fdfaf0; }
+.drop .filename { font-family: var(--mono); font-size: 13px; margin-top: 6px; color: var(--ink); }
+.drop p { margin: 0; color: var(--ink-soft); font-size: 14px; }
+
+.field { margin-top: 16px; }
+.field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+.field .hint { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
+input[type="text"], input[type="password"], input[type="number"], select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 14px;
+  font-family: inherit;
+  background: #fff;
+  color: var(--ink);
+}
+input:focus-visible, select:focus-visible, button:focus-visible, .drop:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 560px) { .row2 { grid-template-columns: 1fr; } }
+
+button.primary {
+  margin-top: 18px;
+  width: 100%;
+  padding: 12px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 0;
+  border-radius: 5px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.primary:disabled { opacity: 0.45; cursor: default; }
+button.ghost {
+  padding: 7px 12px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--ink);
+}
+button.ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---- Job rows styled as player timelines ---- */
+.job { padding: 16px 18px; }
+.job + .job { margin-top: 10px; }
+.job .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.job .name { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.job .status { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-soft); white-space: nowrap; }
+.job .status.done { color: var(--ok); }
+.job .status.failed { color: var(--err); }
+
+.seek { margin-top: 12px; }
+.seek .track {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--line);
+  position: relative;
+  overflow: hidden;
+}
+.seek .fill {
+  position: absolute; inset: 0 auto 0 0;
+  background: var(--accent);
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+.seek .times {
+  display: flex; justify-content: space-between;
+  font-family: var(--mono); font-size: 11px; color: var(--ink-soft);
+  margin-top: 6px;
+}
+.job .actions { display: flex; gap: 8px; margin-top: 12px; }
+.job .error { color: var(--err); font-size: 13px; margin-top: 8px; }
+
+.steps { padding-left: 0; margin: 0; list-style: none; counter-reset: step; }
+.steps li { counter-increment: step; padding: 10px 0 10px 40px; position: relative; font-size: 14px; color: var(--ink-soft); }
+.steps li::before {
+  content: counter(step);
+  position: absolute; left: 0; top: 8px;
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-size: 12px; color: var(--ink);
+  background: var(--panel);
+}
+.steps code { font-family: var(--mono); font-size: 12.5px; background: #f1f2f5; padding: 1px 5px; border-radius: 3px; color: var(--ink); }
+
+.empty { color: var(--ink-soft); font-size: 14px; text-align: center; padding: 8px 0; }
+.notice { font-size: 13px; color: var(--ink-soft); margin-top: 10px; }
