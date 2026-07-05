@@ -95,24 +95,55 @@ export default function Home() {
       setFormError("Choose a video file first.");
       return;
     }
-    if (engine === "gemini" && !apiKey.trim()) {
-      setFormError("Enter your Gemini API key (free at aistudio.google.com), or switch to the demo engine.");
+    if (engine !== "mock" && !apiKey.trim()) {
+      setFormError("Enter your API key for this engine, or switch to the demo engine.");
       return;
     }
     setFormError("");
     setUploading(true);
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+    const contentType = file.type || "application/octet-stream";
     try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("engine", engine);
-      if (apiKey.trim()) form.append("api_key", apiKey.trim());
-      form.append("chunk_seconds", String(chunkSeconds));
-      const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
-      const res = await fetch(`${backendUrl}/api/jobs`, { method: "POST", body: form });
-      if (!res.ok) {
-        const detail = (await res.json().catch(() => null))?.detail;
-        throw new Error(detail || `Upload failed (${res.status})`);
+      // 1. Create the job and get an upload target. In AWS mode this is a
+      //    presigned S3 URL, so the bytes go straight to S3 and never touch the
+      //    API server; in local mode it's the backend's own /blob endpoint.
+      const createRes = await fetch(`${backendUrl}/api/uploads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filename: file.name,
+          engine,
+          chunk_seconds: chunkSeconds,
+          content_type: contentType,
+        }),
+      });
+      if (!createRes.ok) {
+        const detail = (await createRes.json().catch(() => null))?.detail;
+        throw new Error(detail || `Could not start upload (${createRes.status})`);
       }
+      const { id, upload_url, direct } = await createRes.json();
+
+      // 2. Upload the video to the target.
+      const target = direct ? upload_url : `${backendUrl}${upload_url}`;
+      const putRes = await fetch(target, {
+        method: "PUT",
+        // S3 presigned PUT must echo the Content-Type it was signed with.
+        headers: direct ? { "Content-Type": contentType } : undefined,
+        body: file,
+      });
+      if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`);
+
+      // 3. Start processing (hand over the API key just-in-time).
+      const startRes = await fetch(`${backendUrl}/api/jobs/${id}/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: apiKey.trim() || null }),
+      });
+      if (!startRes.ok) {
+        const detail = (await startRes.json().catch(() => null))?.detail;
+        throw new Error(detail || `Could not start job (${startRes.status})`);
+      }
+
       setFile(null);
       if (fileInput.current) fileInput.current.value = "";
       refresh();
@@ -283,6 +314,22 @@ export default function Home() {
           <li>Save it in the same folder as the movie, with the same name: <code>Movie.mp4</code> → <code>Movie.srt</code>. VLC loads it automatically when you open the video.</li>
           <li>Already playing? Drag the <code>.srt</code> onto the VLC window, or use <code>Subtitle → Add Subtitle File</code>. Works in MPV, PotPlayer, and most players too.</li>
         </ol>
+      </section>
+
+      <div className="eyebrow">04 — Support this project</div>
+      <section className="card">
+        <p style={{ margin: "0 0 14px", color: "var(--muted, #8a8a8a)" }}>
+          SubGen is free and you bring your own API key — there&apos;s no charge to use it.
+          If it saved you time, you can chip in to help cover hosting. Any amount, any
+          currency, entirely optional.
+        </p>
+        <a
+          href={process.env.NEXT_PUBLIC_DONATE_URL || "https://ko-fi.com/"}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <button className="primary" type="button">♥ Donate</button>
+        </a>
       </section>
     </main>
   );

@@ -1,98 +1,177 @@
 """SubGen API — generate English SRT subtitles for any video.
 
+Stateless: all job state lives in the configured store (in-memory or DynamoDB)
+and all bytes in the configured storage (local disk or S3), so you can run many
+copies of this app behind a load balancer. Work is handed to the configured
+queue (inline asyncio, or SQS -> worker fleet). See app/config.py.
+
 Endpoints:
     GET    /api/health
-    POST   /api/jobs            multipart: file, engine (gemini|mock), api_key?, chunk_seconds?
+    POST   /api/jobs             multipart: file, engine, api_key?, chunk_seconds?
+                                 (create + upload + start in one call)
+    POST   /api/uploads          json: filename, engine, chunk_seconds?
+                                 -> presigned upload URL (browser uploads direct)
+    PUT    /api/jobs/{id}/blob    local-mode upload target for the presigned flow
+    POST   /api/jobs/{id}/start   json: api_key? -> enqueue an uploaded job
     GET    /api/jobs
     GET    /api/jobs/{id}
-    GET    /api/jobs/{id}/srt   download (works mid-job: returns partial SRT)
+    GET    /api/jobs/{id}/srt     download (works mid-job: returns partial SRT)
+    POST   /api/jobs/{id}/retry
     DELETE /api/jobs/{id}
 """
 from __future__ import annotations
 
-import asyncio
-import os
-import shutil
+import tempfile
 from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
-from .engines.claude_engine import ClaudeEngine
-from .engines.gemini import GeminiEngine
-from .engines.mock import MockEngine
-from .engines.whisper import WhisperEngine
-from .pipeline import process_job
-from .store import JobStore
+from . import config
+from .engines.factory import build_engine
+from .store import JobStatus
 
-DATA_DIR = Path(os.environ.get("SUBGEN_DATA_DIR", "/tmp/subgen-data"))
 ALLOWED_EXTENSIONS = {
     ".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".mpg", ".mpeg",
     ".wmv", ".flv", ".ts", ".mp3", ".wav", ".m4a", ".flac", ".ogg",
 }
 
-app = FastAPI(title="SubGen", version="1.0.0")
+app = FastAPI(title="SubGen", version="2.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-store = JobStore(DATA_DIR)
+
+# Wire up the backend (local or aws) once, at startup.
+storage = config.get_storage()
+store = config.get_store(storage)
+queue = config.get_queue(storage, store)
 
 
-def build_engine(engine: str, api_key: str | None):
-    if engine == "gemini":
-        key = api_key or os.environ.get("GEMINI_API_KEY", "")
-        if not key:
-            raise HTTPException(status_code=400, detail="Gemini engine requires an API key.")
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-        return GeminiEngine(api_key=key, model=model)
-    if engine == "whisper":
-        key = api_key or os.environ.get("OPENAI_API_KEY", "")
-        if not key:
-            raise HTTPException(status_code=400, detail="Whisper engine requires an OpenAI API key.")
-        return WhisperEngine(api_key=key)
-    if engine == "claude":
-        key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
-        if not key:
-            raise HTTPException(status_code=400, detail="Claude engine requires an Anthropic API key from console.anthropic.com.")
-        model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
-        return ClaudeEngine(api_key=key, model=model)
-    if engine == "mock":
-        return MockEngine()
-    raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'.")
+def _validate_new(filename: str, engine: str, chunk_seconds: float) -> str:
+    name = Path(filename or "video.mp4").name
+    if Path(name).suffix.lower() not in ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Unsupported file type.")
+    if not 10.0 <= chunk_seconds <= 300.0:
+        raise HTTPException(status_code=400, detail="chunk_seconds must be 10–300.")
+    if engine not in {"gemini", "whisper", "claude", "mock"}:
+        raise HTTPException(status_code=400, detail=f"Unknown engine '{engine}'.")
+    return name
+
+
+def _require_key(engine: str, api_key: str | None) -> None:
+    """Fail fast with 400 if the chosen engine needs a key we don't have."""
+    try:
+        build_engine(engine, api_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _enqueue(job, api_key: str | None, resume_from: int = 0) -> None:
+    queue.enqueue({
+        "job_id": job.id,
+        "engine": job.engine,
+        "api_key": api_key,
+        "chunk_seconds": job.chunk_seconds,
+        "resume_from": resume_from,
+    })
 
 
 @app.get("/api/health")
 async def health() -> dict:
-    return {"ok": True, "ffmpeg": shutil.which("ffmpeg") is not None}
+    import shutil
+
+    return {
+        "ok": True,
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "backend": config.backend(),
+    }
 
 
 @app.post("/api/jobs", status_code=201)
 async def create_job(
-    background: BackgroundTasks,
+    request: Request,
     file: UploadFile = File(...),
     engine: str = Form("gemini"),
     api_key: str | None = Form(None),
     chunk_seconds: float = Form(60.0),
 ) -> dict:
-    filename = Path(file.filename or "video.mp4").name
-    if Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
-        raise HTTPException(status_code=400, detail="Unsupported file type.")
-    if not 10.0 <= chunk_seconds <= 300.0:
-        raise HTTPException(status_code=400, detail="chunk_seconds must be 10–300.")
+    """Create + upload + start in one multipart call (simple client / tests)."""
+    filename = _validate_new(file.filename or "video.mp4", engine, chunk_seconds)
+    _require_key(engine, api_key)
 
-    engine_impl = build_engine(engine, api_key)
     job = store.create(filename=filename, engine=engine, chunk_seconds=chunk_seconds)
 
-    # Stream the upload to disk (movies can be several GB).
-    with job.video_path.open("wb") as out:
+    # Spool the upload to a temp file (movies can be several GB), then hand it to
+    # storage — a local move, or an S3 upload.
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        tmp_path = Path(tmp.name)
         while chunk := await file.read(1 << 20):
-            out.write(chunk)
+            tmp.write(chunk)
+    await storage.upload_from(tmp_path, job.video_key)
 
-    background.add_task(process_job, job, engine_impl, chunk_seconds)
+    _enqueue(job, api_key)
+    return job.public()
+
+
+@app.post("/api/uploads", status_code=201)
+async def create_upload(payload: dict = Body(...)) -> dict:
+    """Scalable path: create a job and return a presigned URL to upload to.
+
+    The browser PUTs the video straight to storage (S3), so the bytes never pass
+    through the API server. Call POST /api/jobs/{id}/start afterwards.
+    """
+    filename = _validate_new(
+        str(payload.get("filename", "")),
+        str(payload.get("engine", "gemini")),
+        float(payload.get("chunk_seconds", 60.0)),
+    )
+    engine = str(payload.get("engine", "gemini"))
+    chunk_seconds = float(payload.get("chunk_seconds", 60.0))
+
+    job = store.create(filename=filename, engine=engine, chunk_seconds=chunk_seconds)
+    job.status = JobStatus.AWAITING_UPLOAD
+    store.save(job)
+
+    content_type = str(payload.get("content_type", "application/octet-stream"))
+    presigned = storage.presigned_put(job.video_key, content_type)
+    if presigned:
+        upload = {"upload_url": presigned, "method": "PUT", "direct": True}
+    else:
+        # Local dev: no presigning — upload through our own PUT endpoint.
+        upload = {"upload_url": f"/api/jobs/{job.id}/blob", "method": "PUT", "direct": False}
+    return {**job.public(), **upload}
+
+
+@app.put("/api/jobs/{job_id}/blob", status_code=204)
+async def upload_blob(job_id: str, request: Request) -> None:
+    """Local-mode upload target for the presigned flow (S3 handles this itself)."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+        async for chunk in request.stream():
+            tmp.write(chunk)
+    await storage.upload_from(tmp_path, job.video_key)
+
+
+@app.post("/api/jobs/{job_id}/start", status_code=200)
+async def start_job(job_id: str, payload: dict = Body(default={})) -> dict:
+    """Enqueue a job whose video has already been uploaded (presigned flow)."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found.")
+    if not storage.exists(job.video_key) or storage.size(job.video_key) == 0:
+        raise HTTPException(status_code=409, detail="Video not uploaded yet.")
+    api_key = payload.get("api_key")
+    _require_key(job.engine, api_key)
+    job.status = JobStatus.QUEUED
+    store.save(job)
+    _enqueue(job, api_key)
     return job.public()
 
 
@@ -110,23 +189,26 @@ async def get_job(job_id: str) -> dict:
 
 
 @app.get("/api/jobs/{job_id}/srt")
-async def download_srt(job_id: str) -> FileResponse:
+async def download_srt(job_id: str):
     job = store.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
-    if not job.srt_path.exists() or job.srt_path.stat().st_size == 0:
+    if not storage.exists(job.srt_key) or storage.size(job.srt_key) == 0:
         raise HTTPException(status_code=409, detail="No subtitles generated yet.")
-    return FileResponse(
-        job.srt_path,
-        media_type="application/x-subrip",
-        filename=job.srt_path.name,
-    )
+
+    local = storage.local_path(job.srt_key)
+    if local is not None:
+        return FileResponse(
+            local, media_type="application/x-subrip", filename=Path(job.srt_key).name
+        )
+    # S3: hand the browser a presigned download URL.
+    url = storage.presigned_get(job.srt_key)
+    return RedirectResponse(url, status_code=307)
 
 
 @app.post("/api/jobs/{job_id}/retry", status_code=200)
 async def retry_job(
     job_id: str,
-    background: BackgroundTasks,
     api_key: str | None = Form(None),
     engine: str | None = Form(None),
     force_restart: str | None = Form(None),
@@ -134,16 +216,17 @@ async def retry_job(
     job = store.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
-    if job.status not in ("failed",):
+    if job.status != JobStatus.FAILED:
         raise HTTPException(status_code=409, detail="Only failed jobs can be retried.")
-    if not job.video_path.exists():
+    if not storage.exists(job.video_key):
         raise HTTPException(status_code=410, detail="Original video file no longer exists.")
     if engine and engine != job.engine:
         job.engine = engine
-    engine_impl = build_engine(job.engine, api_key)
+    _require_key(job.engine, api_key)
     resume_from = 0 if force_restart else job.chunks_done
     job.reset()
-    background.add_task(process_job, job, engine_impl, job.chunk_seconds, resume_from)
+    store.save(job)
+    _enqueue(job, api_key, resume_from)
     return job.public()
 
 
@@ -151,6 +234,7 @@ async def retry_job(
 async def delete_job(job_id: str) -> None:
     if not store.delete(job_id):
         raise HTTPException(status_code=404, detail="Job not found.")
+    storage.delete_prefix(job_id)
 
 
 # `python -m app.main` convenience runner

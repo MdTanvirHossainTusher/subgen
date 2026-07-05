@@ -6,6 +6,11 @@ services:
     volumes:
       - subgen-data:/data
     environment:
+      # Single-box mode: files on the volume, jobs in memory, work run inline.
+      # For the scalable path (S3 + DynamoDB + SQS + workers) deploy with the
+      # Terraform in infra/terraform, which sets SUBGEN_BACKEND=aws.
+      - SUBGEN_BACKEND=local
+      - SUBGEN_DATA_DIR=/data
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
@@ -16,6 +21,8 @@ services:
       context: ./frontend
       args:
         - NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
+        # Set to your Stripe/PayPal/Ko-fi link to enable the Donate button.
+        - NEXT_PUBLIC_DONATE_URL=${DONATE_URL:-}
     ports:
       - "3000:3000"
     environment:
