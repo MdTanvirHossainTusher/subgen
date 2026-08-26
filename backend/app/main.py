@@ -94,61 +94,71 @@ async def health() -> dict:
 @app.post("/api/jobs", status_code=201)
 async def create_job(
     request: Request,
-    file: UploadFile = File(...),
+    files: list[UploadFile] = File(...),
     engine: str = Form("gemini"),
     api_key: str | None = Form(None),
     chunk_seconds: float = Form(60.0),
-) -> dict:
+) -> list[dict]:
     """Create + upload + start in one multipart call (simple client / tests)."""
-    filename = _validate_new(file.filename or "video.mp4", engine, chunk_seconds)
     _require_key(engine, api_key)
 
-    job = store.create(filename=filename, engine=engine, chunk_seconds=chunk_seconds)
+    results = []
+    for file in files:
+        filename = _validate_new(file.filename or "video.mp4", engine, chunk_seconds)
+        job = store.create(filename=filename, engine=engine, chunk_seconds=chunk_seconds)
 
-    # Spool the upload to a temp file (movies can be several GB), then hand it to
-    # storage — a local move, or an S3 upload.
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(delete=False) as tmp:
-            tmp_path = Path(tmp.name)
-            while chunk := await file.read(1 << 20):
-                tmp.write(chunk)
-        await storage.upload_from(tmp_path, job.video_key)
-    finally:
-        if tmp_path and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+        # Spool the upload to a temp file (movies can be several GB), then hand it to
+        # storage — a local move, or an S3 upload.
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+                while chunk := await file.read(1 << 20):
+                    tmp.write(chunk)
+            await storage.upload_from(tmp_path, job.video_key)
+        finally:
+            if tmp_path and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
 
-    _enqueue(job, api_key)
-    return job.public()
+        _enqueue(job, api_key)
+        results.append(job.public())
+    return results
 
 
 @app.post("/api/uploads", status_code=201)
-async def create_upload(payload: dict = Body(...)) -> dict:
-    """Scalable path: create a job and return a presigned URL to upload to.
+async def create_upload(payload: dict | list[dict] = Body(...)) -> dict | list[dict]:
+    """Scalable path: create jobs and return presigned URLs to upload to.
 
-    The browser PUTs the video straight to storage (S3), so the bytes never pass
+    The browser PUTs the videos straight to storage (S3), so the bytes never pass
     through the API server. Call POST /api/jobs/{id}/start afterwards.
     """
-    filename = _validate_new(
-        str(payload.get("filename", "")),
-        str(payload.get("engine", "gemini")),
-        float(payload.get("chunk_seconds", 60.0)),
-    )
-    engine = str(payload.get("engine", "gemini"))
-    chunk_seconds = float(payload.get("chunk_seconds", 60.0))
+    is_list = isinstance(payload, list)
+    items = payload if is_list else [payload]
+    results = []
 
-    job = store.create(filename=filename, engine=engine, chunk_seconds=chunk_seconds)
-    job.status = JobStatus.AWAITING_UPLOAD
-    store.save(job)
+    for item in items:
+        filename = _validate_new(
+            str(item.get("filename", "")),
+            str(item.get("engine", "gemini")),
+            float(item.get("chunk_seconds", 60.0)),
+        )
+        engine = str(item.get("engine", "gemini"))
+        chunk_seconds = float(item.get("chunk_seconds", 60.0))
 
-    content_type = str(payload.get("content_type", "application/octet-stream"))
-    presigned = storage.presigned_put(job.video_key, content_type)
-    if presigned:
-        upload = {"upload_url": presigned, "method": "PUT", "direct": True}
-    else:
-        # Local dev: no presigning — upload through our own PUT endpoint.
-        upload = {"upload_url": f"/api/jobs/{job.id}/blob", "method": "PUT", "direct": False}
-    return {**job.public(), **upload}
+        job = store.create(filename=filename, engine=engine, chunk_seconds=chunk_seconds)
+        job.status = JobStatus.AWAITING_UPLOAD
+        store.save(job)
+
+        content_type = str(item.get("content_type", "application/octet-stream"))
+        presigned = storage.presigned_put(job.video_key, content_type)
+        if presigned:
+            upload = {"upload_url": presigned, "method": "PUT", "direct": True}
+        else:
+            # Local dev: no presigning — upload through our own PUT endpoint.
+            upload = {"upload_url": f"/api/jobs/{job.id}/blob", "method": "PUT", "direct": False}
+        results.append({**job.public(), **upload})
+    
+    return results if is_list else results[0]
 
 
 @app.put("/api/jobs/{job_id}/blob", status_code=204)
@@ -213,6 +223,24 @@ async def download_srt(job_id: str):
         )
     # S3: hand the browser a presigned download URL.
     url = storage.presigned_get(job.srt_key)
+    return RedirectResponse(url, status_code=307)
+
+
+@app.get("/api/srts")
+async def list_srts() -> list[dict]:
+    return await storage.list_srts()
+
+
+@app.get("/api/srts/download")
+async def download_srt_by_key(key: str):
+    if not storage.exists(key):
+        raise HTTPException(status_code=404, detail="SRT not found.")
+    local = storage.local_path(key)
+    if local is not None:
+        return FileResponse(
+            local, media_type="application/x-subrip", filename=Path(key).name
+        )
+    url = storage.presigned_get(key)
     return RedirectResponse(url, status_code=307)
 
 

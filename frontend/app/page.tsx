@@ -38,7 +38,8 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export default function Home() {
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [srts, setSrts] = useState<{ key: string, size: number, modified_at: number }[]>([]);
   const [engine, setEngine] = useState("gemini");
 
   const ENGINE_KEY_LABEL: Record<string, string> = {
@@ -75,6 +76,8 @@ export default function Home() {
     try {
       const res = await fetch("/api/jobs");
       if (res.ok) setJobs(await res.json());
+      const srtRes = await fetch("/api/srts");
+      if (srtRes.ok) setSrts(await srtRes.json());
     } catch {
       /* backend not up yet — keep polling */
     }
@@ -91,7 +94,7 @@ export default function Home() {
   }, [hasActiveJobs, refresh]);
 
   async function submit() {
-    if (!file) {
+    if (files.length === 0) {
       setFormError("Choose a video file first.");
       return;
     }
@@ -102,49 +105,50 @@ export default function Home() {
     setFormError("");
     setUploading(true);
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
-    const contentType = file.type || "application/octet-stream";
     try {
-      // 1. Create the job and get an upload target. In AWS mode this is a
-      //    presigned S3 URL, so the bytes go straight to S3 and never touch the
-      //    API server; in local mode it's the backend's own /blob endpoint.
+      const payloads = files.map(file => ({
+        filename: file.name,
+        engine,
+        chunk_seconds: chunkSeconds,
+        content_type: file.type || "application/octet-stream",
+      }));
+      
       const createRes = await fetch(`${backendUrl}/api/uploads`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          filename: file.name,
-          engine,
-          chunk_seconds: chunkSeconds,
-          content_type: contentType,
-        }),
+        body: JSON.stringify(payloads),
       });
       if (!createRes.ok) {
         const detail = (await createRes.json().catch(() => null))?.detail;
         throw new Error(detail || `Could not start upload (${createRes.status})`);
       }
-      const { id, upload_url, direct } = await createRes.json();
+      const results = await createRes.json();
 
-      // 2. Upload the video to the target.
-      const target = direct ? upload_url : `${backendUrl}${upload_url}`;
-      const putRes = await fetch(target, {
-        method: "PUT",
-        // S3 presigned PUT must echo the Content-Type it was signed with.
-        headers: direct ? { "Content-Type": contentType } : undefined,
-        body: file,
-      });
-      if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`);
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const { id, upload_url, direct } = results[i];
+        const target = direct ? upload_url : `${backendUrl}${upload_url}`;
+        const contentType = file.type || "application/octet-stream";
+        
+        const putRes = await fetch(target, {
+          method: "PUT",
+          headers: direct ? { "Content-Type": contentType } : undefined,
+          body: file,
+        });
+        if (!putRes.ok) throw new Error(`Upload failed for ${file.name} (${putRes.status})`);
 
-      // 3. Start processing (hand over the API key just-in-time).
-      const startRes = await fetch(`${backendUrl}/api/jobs/${id}/start`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: apiKey.trim() || null }),
-      });
-      if (!startRes.ok) {
-        const detail = (await startRes.json().catch(() => null))?.detail;
-        throw new Error(detail || `Could not start job (${startRes.status})`);
+        const startRes = await fetch(`${backendUrl}/api/jobs/${id}/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ api_key: apiKey.trim() || null }),
+        });
+        if (!startRes.ok) {
+          const detail = (await startRes.json().catch(() => null))?.detail;
+          throw new Error(detail || `Could not start job for ${file.name} (${startRes.status})`);
+        }
       }
 
-      setFile(null);
+      setFiles([]);
       if (fileInput.current) fileInput.current.value = "";
       refresh();
     } catch (err) {
@@ -172,9 +176,14 @@ export default function Home() {
 
   return (
     <main>
-      <header>
-        <div className="wordmark">Sub<span>Gen</span></div>
-        <div className="tag">English subtitles for any video, written as a standard .srt file.</div>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div>
+          <div className="wordmark">Sub<span>Gen</span></div>
+          <div className="tag">English subtitles for any video, written as a standard .srt file.</div>
+        </div>
+        <a href={process.env.NEXT_PUBLIC_DONATE_URL || "https://ko-fi.com/"} target="_blank" rel="noopener noreferrer">
+          <button className="primary" type="button" style={{ marginTop: '4px' }}>♥ Donate</button>
+        </a>
       </header>
 
       <div className="screen" aria-hidden="true">
@@ -200,24 +209,32 @@ export default function Home() {
           onDrop={(e) => {
             e.preventDefault();
             setDragOver(false);
-            const f = e.dataTransfer.files?.[0];
-            if (f) setFile(f);
+            if (e.dataTransfer.files?.length) {
+              setFiles(Array.from(e.dataTransfer.files));
+            }
           }}
         >
-          {file ? (
+          {files.length > 0 ? (
             <>
-              <p>Ready to transcribe</p>
-              <div className="filename">{file.name} · {(file.size / 1048576).toFixed(1)} MB</div>
+              <p>Ready to transcribe {files.length} file{files.length > 1 ? 's' : ''}</p>
+              <div className="filename">
+                {files.map(f => f.name).join(', ')}
+              </div>
             </>
           ) : (
-            <p>Drop a movie here, or click to browse. MP4, MKV, AVI, MOV, audio files too.</p>
+            <p>Drop movies here, or click to browse. MP4, MKV, AVI, MOV, audio files too.</p>
           )}
           <input
             ref={fileInput}
             type="file"
             hidden
+            multiple
             accept="video/*,audio/*,.mkv,.ts"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              if (e.target.files?.length) {
+                setFiles(Array.from(e.target.files));
+              }
+            }}
           />
         </div>
 
@@ -307,29 +324,31 @@ export default function Home() {
         ))}
       </section>
 
-      <div className="eyebrow">03 — Use it in VLC</div>
+      <div className="eyebrow">03 — Available Subtitles</div>
+      <section className="card">
+        {srts.length === 0 && <div className="empty">No .srt files available in storage.</div>}
+        {srts.map((srt) => (
+          <div className="job" key={srt.key}>
+            <div className="head">
+              <div className="name">{srt.key.split('/').pop()}</div>
+              <div className="status done">{(srt.size / 1024).toFixed(1)} KB</div>
+            </div>
+            <div className="actions">
+              <a href={`/api/srts/download?key=${encodeURIComponent(srt.key)}`} download>
+                <button className="ghost">Download .srt</button>
+              </a>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <div className="eyebrow">04 — Use it in VLC</div>
       <section className="card">
         <ol className="steps">
           <li>Download the <code>.srt</code> file when the job finishes — or grab the partial file while it&apos;s still transcribing.</li>
           <li>Save it in the same folder as the movie, with the same name: <code>Movie.mp4</code> → <code>Movie.srt</code>. VLC loads it automatically when you open the video.</li>
           <li>Already playing? Drag the <code>.srt</code> onto the VLC window, or use <code>Subtitle → Add Subtitle File</code>. Works in MPV, PotPlayer, and most players too.</li>
         </ol>
-      </section>
-
-      <div className="eyebrow">04 — Support this project</div>
-      <section className="card">
-        <p style={{ margin: "0 0 14px", color: "var(--muted, #8a8a8a)" }}>
-          SubGen is free and you bring your own API key — there&apos;s no charge to use it.
-          If it saved you time, you can chip in to help cover hosting. Any amount, any
-          currency, entirely optional.
-        </p>
-        <a
-          href={process.env.NEXT_PUBLIC_DONATE_URL || "https://ko-fi.com/"}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <button className="primary" type="button">♥ Donate</button>
-        </a>
       </section>
     </main>
   );

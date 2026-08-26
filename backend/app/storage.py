@@ -34,6 +34,7 @@ class Storage(Protocol):
     # bypassing the API server. Return None when unsupported (local disk).
     def presigned_put(self, key: str, content_type: str) -> str | None: ...
     def presigned_get(self, key: str) -> str | None: ...
+    async def list_srts(self) -> list[dict]: ...
 
 
 class LocalStorage:
@@ -86,6 +87,17 @@ class LocalStorage:
 
     def presigned_get(self, key: str) -> str | None:
         return None
+
+    async def list_srts(self) -> list[dict]:
+        srts = []
+        for p in self.root.rglob("*.srt"):
+            key = p.relative_to(self.root).as_posix()
+            srts.append({
+                "key": key,
+                "size": p.stat().st_size,
+                "modified_at": p.stat().st_mtime
+            })
+        return sorted(srts, key=lambda x: x["modified_at"], reverse=True)
 
 
 class S3Storage:
@@ -172,3 +184,19 @@ class S3Storage:
             Params={"Bucket": self.bucket, "Key": key},
             ExpiresIn=self.url_ttl,
         )
+
+    async def list_srts(self) -> list[dict]:
+        def _fetch():
+            paginator = self._client.get_paginator("list_objects_v2")
+            srts = []
+            for page in paginator.paginate(Bucket=self.bucket):
+                for obj in page.get("Contents", []):
+                    key = obj["Key"]
+                    if key.endswith(".srt"):
+                        srts.append({
+                            "key": key,
+                            "size": obj["Size"],
+                            "modified_at": obj["LastModified"].timestamp()
+                        })
+            return sorted(srts, key=lambda x: x["modified_at"], reverse=True)
+        return await asyncio.to_thread(_fetch)
