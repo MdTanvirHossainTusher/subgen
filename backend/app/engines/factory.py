@@ -32,7 +32,7 @@ def build_engine(engine: str, api_key: str | None):
             raise ValueError(
                 "Claude engine requires an Anthropic API key from console.anthropic.com."
             )
-        model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
+        model = os.environ.get("CLAUDE_MODEL", "claude-3-5-sonnet-20241022")
         return ClaudeEngine(api_key=key, model=model)
     if engine == "mock":
         return MockEngine()

@@ -65,7 +65,7 @@ class ClaudeEngine:
     def __init__(
         self,
         api_key: str,
-        model: str = "claude-sonnet-4-6",
+        model: str = "claude-3-5-sonnet-20241022",
         max_retries: int = 3,
         timeout: float = 120.0,
     ):

@@ -107,11 +107,16 @@ async def create_job(
 
     # Spool the upload to a temp file (movies can be several GB), then hand it to
     # storage — a local move, or an S3 upload.
-    with tempfile.NamedTemporaryFile(delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-        while chunk := await file.read(1 << 20):
-            tmp.write(chunk)
-    await storage.upload_from(tmp_path, job.video_key)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            while chunk := await file.read(1 << 20):
+                tmp.write(chunk)
+        await storage.upload_from(tmp_path, job.video_key)
+    finally:
+        if tmp_path and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
     _enqueue(job, api_key)
     return job.public()
@@ -152,11 +157,16 @@ async def upload_blob(job_id: str, request: Request) -> None:
     job = store.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Job not found.")
-    with tempfile.NamedTemporaryFile(delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-        async for chunk in request.stream():
-            tmp.write(chunk)
-    await storage.upload_from(tmp_path, job.video_key)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            async for chunk in request.stream():
+                tmp.write(chunk)
+        await storage.upload_from(tmp_path, job.video_key)
+    finally:
+        if tmp_path and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 @app.post("/api/jobs/{job_id}/start", status_code=200)
