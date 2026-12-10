@@ -35,6 +35,17 @@ async def probe_duration(path: Path) -> float:
     return float(data["format"]["duration"])
 
 
+async def has_audio_stream(path: Path) -> bool:
+    """True if the file contains at least one audio stream to transcribe."""
+    out = await _run(
+        "ffprobe", "-v", "error",
+        "-select_streams", "a",
+        "-show_entries", "stream=index",
+        "-of", "json", str(path),
+    )
+    return bool(json.loads(out).get("streams"))
+
+
 async def extract_audio(video: Path, out_wav: Path) -> Path:
     """Extract 16 kHz mono PCM audio — the cheapest format engines handle well."""
     out_wav.parent.mkdir(parents=True, exist_ok=True)

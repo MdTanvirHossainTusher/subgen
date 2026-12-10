@@ -76,12 +76,58 @@ later (or restart playback) to pick up the newly transcribed lines.
 
 | Method | Route                  | Description                                    |
 |--------|------------------------|------------------------------------------------|
-| GET    | `/api/health`          | Health + ffmpeg check                          |
-| POST   | `/api/jobs`            | Multipart: `file`, `engine`, `api_key?`, `chunk_seconds?` |
+| GET    | `/api/health`          | Health + ffmpeg check + active backend         |
+| POST   | `/api/jobs`            | Multipart: `file`, `engine`, `api_key?`, `chunk_seconds?` (create+upload+start) |
+| POST   | `/api/uploads`         | JSON: `filename`, `engine`, `chunk_seconds?` → presigned upload URL (S3 direct) |
+| PUT    | `/api/jobs/{id}/blob`  | Local-mode upload target for the presigned flow |
+| POST   | `/api/jobs/{id}/start` | JSON: `api_key?` — enqueue an already-uploaded job |
 | GET    | `/api/jobs`            | List jobs                                      |
 | GET    | `/api/jobs/{id}`       | Status, progress, duration, chunk counts       |
-| GET    | `/api/jobs/{id}/srt`   | Download the (possibly partial) `.srt`         |
+| GET    | `/api/jobs/{id}/srt`   | Download the (possibly partial) `.srt` (302 to S3 in aws mode) |
+| POST   | `/api/jobs/{id}/retry` | Retry a failed job (optional `engine`, `force_restart`) |
 | DELETE | `/api/jobs/{id}`       | Remove a job and its files                     |
+
+## Deployment modes
+
+SubGen runs in one of two modes, chosen by the `SUBGEN_BACKEND` env var — the
+application code is identical; only where state lives changes.
+
+| Concern      | `local` (default)          | `aws` (scalable)                     |
+|--------------|----------------------------|--------------------------------------|
+| Video/SRT    | local disk (`SUBGEN_DATA_DIR`) | **S3** (`SUBGEN_S3_BUCKET`)      |
+| Job state    | in-process memory          | **DynamoDB** (`SUBGEN_DDB_TABLE`)    |
+| Work dispatch| inline asyncio             | **SQS** (`SUBGEN_SQS_QUEUE_URL`) → worker fleet |
+| Scaling      | one box                    | stateless API + auto-scaling workers |
+
+**Local mode** is what `docker compose up` and the tests use — nothing external.
+
+**AWS mode** makes the API stateless (run many copies behind a load balancer)
+and moves transcription onto a separate worker fleet that auto-scales on SQS
+queue depth, so processing scales independently of the web tier. The browser
+uploads videos **straight to S3** via a presigned URL (`POST /api/uploads` →
+`PUT` to S3 → `POST /api/jobs/{id}/start`), so large uploads never flow through
+the API server.
+
+### Deploy to AWS
+
+```bash
+cd infra/terraform
+terraform init
+terraform apply                 # creates S3, DynamoDB, SQS+DLQ, ECR, ECS, ALB, autoscaling
+
+# Build & push both images (API and worker share one image; command differs)
+aws ecr get-login-password --region us-east-1 | docker login --username AWS \
+  --password-stdin "$(terraform output -raw ecr_api_repo | cut -d/ -f1)"
+docker build -t "$(terraform output -raw ecr_api_repo):latest" ../../backend
+docker push "$(terraform output -raw ecr_api_repo):latest"
+docker tag  "$(terraform output -raw ecr_api_repo):latest" "$(terraform output -raw ecr_worker_repo):latest"
+docker push "$(terraform output -raw ecr_worker_repo):latest"
+
+terraform output api_url         # point the frontend's BACKEND_URL here
+```
+
+The worker container runs `python -m app.worker`. Tune `worker_min`/`worker_max`
+(default 0–100 tasks) and `video_retention_days` in `infra/terraform/variables.tf`.
 
 ## Tests
 
