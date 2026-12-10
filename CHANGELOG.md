@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.1.0 (2026-12-10)
+
+
+### Features
+
+* accounts, stripe billing, hosted models, admin page, job queue and oci deploy ([#5](https://github.com/MdTanvirHossainTusher/subgen/issues/5)) ([af95110](https://github.com/MdTanvirHossainTusher/subgen/commit/af95110870583bd57415b14287313c1b6700d22a))
+* uploads multiple file at once, list .srt files and donate button position fix ([9d0a84c](https://github.com/MdTanvirHossainTusher/subgen/commit/9d0a84ca5c28306aa6d23573e59c33423a4e5eed))
+* add .md and .env.example file ([c7b44e4](https://github.com/MdTanvirHossainTusher/subgen/commit/c7b44e4b4aad7a8ea6b5045cab1608443201d083))
+* add .env.example file ([e47ee33](https://github.com/MdTanvirHossainTusher/subgen/commit/e47ee33c5a17d8d69fc5464d730af7a6c76d8ffc))
+* add frontend and backend ([6cef3c3](https://github.com/MdTanvirHossainTusher/subgen/commit/6cef3c3e3b45bf5134b140ba98b400a3e1891333))
+
+
+### Bug Fixes
+
+* **api:** align tests with multi-file upload field ([1c13e4d](https://github.com/MdTanvirHossainTusher/subgen/commit/1c13e4df887821c969c774686daede99bfa5add0))
+* interupted video file memory leaks and update claude model version ([ab4230d](https://github.com/MdTanvirHossainTusher/subgen/commit/ab4230d9532f7b10a7c052b893211b74c7055641))
