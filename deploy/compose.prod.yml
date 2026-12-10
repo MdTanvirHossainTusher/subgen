@@ -1,0 +1,150 @@
+# Production stack on one server (built for Oracle Cloud's Always Free Ampere A1, works on any
+# Docker host). Caddy terminates HTTPS with a free Let's Encrypt certificate and is the only public
+# entry point. Settings and secrets come from deploy/.env (create it with scripts/init-env.sh).
+#
+#   ./deploy/scripts/deploy.sh                       # pull (or build) and start everything
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env ps
+#
+# Memory budget for the 2 OCPU / 12 GB Always Free shape: postgres 1 GB, api 1 GB, each worker
+# 2.5 GB (ffmpeg on long films), web 512 MB, caddy 256 MB. Scale workers with WORKER_REPLICAS.
+name: subgen-prod
+
+x-restart: &restart
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "5" }
+
+x-app-env: &app-env
+  APP_ENV: production
+  PUBLIC_URL: ${PUBLIC_URL:?}
+  SECRET_KEY: ${SECRET_KEY:?}
+  POSTGRES_HOST: postgres
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+  DATA_DIR: /data
+  COOKIE_SECURE: ${COOKIE_SECURE:-true}
+  MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4096}
+  WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+  CHUNK_CONCURRENCY: ${CHUNK_CONCURRENCY:-3}
+  FREE_MAX_ACTIVE_JOBS: ${FREE_MAX_ACTIVE_JOBS:-3}
+  PRO_MAX_ACTIVE_JOBS: ${PRO_MAX_ACTIVE_JOBS:-10}
+  PRO_MONTHLY_MINUTES: ${PRO_MONTHLY_MINUTES:-1200}
+  PRO_PRICE_LABEL: ${PRO_PRICE_LABEL:-9 USD / month}
+  DEFAULT_HOSTED_MODEL: ${DEFAULT_HOSTED_MODEL:-gemini-4-hydrogen}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  STRIPE_PAYMENT_LINK: ${STRIPE_PAYMENT_LINK:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+  SMTP_SSL: ${SMTP_SSL:-false}
+  MAIL_FROM: ${MAIL_FROM:-SubGen <no-reply@example.com>}
+  REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+  DONATE_URL: ${DONATE_URL:-}
+  AUTHOR_NAME: ${AUTHOR_NAME:-Snow}
+  AUTHOR_LINKEDIN_URL: ${AUTHOR_LINKEDIN_URL:-}
+  AUTHOR_GITHUB_URL: ${AUTHOR_GITHUB_URL:-https://github.com/MdTanvirHossainTusher}
+  AUTHOR_WEBSITE_URL: ${AUTHOR_WEBSITE_URL:-https://designfly24.com}
+  S3_BUCKET: ${S3_BUCKET:-}
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+  S3_REGION: ${S3_REGION:-}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+
+services:
+  caddy:
+    <<: *restart
+    image: caddy:2.10-alpine
+    depends_on: [web, api]
+    environment:
+      DOMAIN: ${DOMAIN:?}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4096}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    mem_limit: 256m
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  postgres:
+    <<: *restart
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: subgen
+      POSTGRES_USER: subgen
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    mem_limit: 1g
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U subgen -d subgen"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ${SUBGEN_API_IMAGE:-subgen-api:local}
+    build: ../backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.bootstrap"]
+    environment: *app-env
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *restart
+    image: ${SUBGEN_API_IMAGE:-subgen-api:local}
+    environment:
+      <<: *app-env
+      API_WORKERS: ${API_WORKERS:-2}
+    mem_limit: 1g
+    volumes:
+      - subgen-data:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *restart
+    image: ${SUBGEN_API_IMAGE:-subgen-api:local}
+    command: ["python", "-m", "app.worker"]
+    environment: *app-env
+    mem_limit: 2560m
+    stop_grace_period: 40s
+    deploy:
+      replicas: ${WORKER_REPLICAS:-1}
+    volumes:
+      - subgen-data:/data
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *restart
+    image: ${SUBGEN_WEB_IMAGE:-subgen-web:local}
+    build: ../frontend
+    environment:
+      BACKEND_URL: http://api:8000
+    mem_limit: 512m
+
+volumes:
+  pg-data:
+  subgen-data:
+  caddy-data:
+  caddy-config:

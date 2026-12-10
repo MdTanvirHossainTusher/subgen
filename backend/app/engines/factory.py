@@ -1,39 +1,26 @@
-"""Build a transcription engine from a name + optional API key.
-
-Shared by the API (which turns errors into HTTP 400) and the worker (which
-rebuilds the engine from the SQS message). Raises ValueError on bad input;
-callers translate that however they like.
-"""
+"""Build the engine for a catalog model with a resolved API key."""
 from __future__ import annotations
 
-import os
-
-from .claude_engine import ClaudeEngine
+from ..catalog import get_model
+from .base import EngineError
 from .gemini import GeminiEngine
+from .gemini_transcribe import GeminiTranscribeEngine
 from .mock import MockEngine
-from .whisper import WhisperEngine
+from .openai_whisper import WhisperEngine
 
 
-def build_engine(engine: str, api_key: str | None):
-    if engine == "gemini":
-        key = api_key or os.environ.get("GEMINI_API_KEY", "")
-        if not key:
-            raise ValueError("Gemini engine requires an API key.")
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-        return GeminiEngine(api_key=key, model=model)
-    if engine == "whisper":
-        key = api_key or os.environ.get("OPENAI_API_KEY", "")
-        if not key:
-            raise ValueError("Whisper engine requires an OpenAI API key.")
-        return WhisperEngine(api_key=key)
-    if engine == "claude":
-        key = api_key or os.environ.get("ANTHROPIC_API_KEY", "")
-        if not key:
-            raise ValueError(
-                "Claude engine requires an Anthropic API key from console.anthropic.com."
-            )
-        model = os.environ.get("CLAUDE_MODEL", "claude-3-5-sonnet-20241022")
-        return ClaudeEngine(api_key=key, model=model)
-    if engine == "mock":
+def build_engine(model_id: str, api_key: str | None):
+    model = get_model(model_id)
+    if model is None:
+        raise EngineError(f"Unknown model '{model_id}'.", permanent=True)
+    if model.engine == "mock":
         return MockEngine()
-    raise ValueError(f"Unknown engine '{engine}'.")
+    if not api_key:
+        raise EngineError(f"{model.label} needs an API key.", permanent=True)
+    if model.engine == "gemini":
+        return GeminiEngine(api_key=api_key, model=model.id)
+    if model.engine == "gemini_transcribe":
+        return GeminiTranscribeEngine(api_key=api_key, model=model.id)
+    if model.engine == "openai_whisper":
+        return WhisperEngine(api_key=api_key, model=model.id)
+    raise EngineError(f"Model '{model_id}' has an unknown engine '{model.engine}'.", permanent=True)

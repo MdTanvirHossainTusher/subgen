@@ -1,35 +1,96 @@
+# Local full stack: http://localhost:3000 (app) and http://localhost:8025 (Mailpit, catches all emails).
+#
+#   docker compose up --build
+#
+# Production uses deploy/compose.prod.yml (Caddy + HTTPS, prebuilt images). Optional keys for a real
+# test: put GEMINI_API_KEY / OPENAI_API_KEY / STRIPE_* / GOOGLE_* / GITHUB_* in a .env next to this file.
+name: subgen-dev
+
+x-api-env: &api-env
+  APP_ENV: development
+  PUBLIC_URL: http://localhost:${WEB_PORT:-3000}
+  SECRET_KEY: ${SECRET_KEY:-local-dev-secret-0123456789abcdef0123456789}
+  POSTGRES_HOST: postgres
+  DATA_DIR: /data
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_STARTTLS: "false"
+  MAIL_FROM: SubGen <no-reply@subgen.local>
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  STRIPE_PAYMENT_LINK: ${STRIPE_PAYMENT_LINK:-}
+  STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+  STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+  GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+  DONATE_URL: ${DONATE_URL:-}
+  AUTHOR_LINKEDIN_URL: ${AUTHOR_LINKEDIN_URL:-}
+
 services:
-  backend:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: subgen
+      POSTGRES_USER: subgen
+      POSTGRES_HOST_AUTH_METHOD: trust  # local only: the database port is not published
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U subgen -d subgen"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
     build: ./backend
+    image: subgen-api:local
+    command: ["sh", "-c", "alembic upgrade head && python -m app.bootstrap"]
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: subgen-api:local
+    environment: *api-env
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     volumes:
       - subgen-data:/data
-    environment:
-      # Single-box mode: files on the volume, jobs in memory, work run inline.
-      # For the scalable path (S3 + DynamoDB + SQS + workers) deploy with the
-      # Terraform in infra/terraform, which sets SUBGEN_BACKEND=aws.
-      - SUBGEN_BACKEND=local
-      - SUBGEN_DATA_DIR=/data
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-    restart: unless-stopped
-
-  frontend:
-    build:
-      context: ./frontend
-      args:
-        - NEXT_PUBLIC_BACKEND_URL=http://localhost:8000
-        # Set to your Stripe/PayPal/Ko-fi link to enable the Donate button.
-        - NEXT_PUBLIC_DONATE_URL=${DONATE_URL:-}
-    ports:
-      - "3000:3000"
-    environment:
-      - BACKEND_URL=http://backend:8000
     depends_on:
-      - backend
-    restart: unless-stopped
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    image: subgen-api:local
+    command: ["python", "-m", "app.worker"]
+    environment: *api-env
+    volumes:
+      - subgen-data:/data
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://api:8000
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      - api
+
+  mailpit:
+    image: axllent/mailpit:v1
+    ports:
+      - "${MAIL_PORT:-8025}:8025"
 
 volumes:
+  pg-data:
   subgen-data:
