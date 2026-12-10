@@ -9,6 +9,10 @@ on:
       version:
         description: "Released version, e.g. 1.1.0 (the tag v<version> must exist)"
         required: true
+      deploy:
+        description: "Deploy this version to the server afterwards"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -73,3 +77,82 @@ jobs:
             ${{ steps.meta.outputs.image }}:latest
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  deploy:
+    needs: [release, images]
+    if: >-
+      ${{ !cancelled() && needs.images.result != 'failure' &&
+      ((github.event_name == 'push' && needs.release.outputs.created == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy)) }}
+    runs-on: ubuntu-latest
+    # Add required reviewers to this environment in Settings → Environments to approve each deploy.
+    environment:
+      name: production
+      url: ${{ vars.DEPLOY_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ vars.DEPLOY_USER || 'ubuntu' }}
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/subgen' }}
+    steps:
+      - id: meta
+        env:
+          VERSION: ${{ inputs.version || needs.release.outputs.version }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ]; then
+            echo "::warning::DEPLOY_HOST is not set: skipping the deploy (see docs/deploy-oci.md)"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+          echo "prefix=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/subgen" >> "$GITHUB_OUTPUT"
+      - if: steps.meta.outputs.skip != 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: v${{ steps.meta.outputs.version }}
+      - name: SSH key
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          if [ -n "$KNOWN_HOSTS" ]; then
+            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::DEPLOY_KNOWN_HOSTS is not set: trusting the server key on first sight"
+            ssh-keyscan -p "$DEPLOY_PORT" "$DEPLOY_HOST" > ~/.ssh/known_hosts 2>/dev/null
+          fi
+          chmod 600 ~/.ssh/known_hosts
+      - name: Copy this release's deploy files
+        if: steps.meta.outputs.skip != 'true'
+        # compose.prod.yml, Caddy and scripts of the released tag; deploy/.env and
+        # deploy/backups on the server are left alone.
+        run: |
+          tar -C deploy --exclude=.env --exclude=backups -czf - . |
+            ssh -i ~/.ssh/deploy -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+              "mkdir -p '$DEPLOY_PATH/deploy' && tar -C '$DEPLOY_PATH/deploy' -xzf - && chmod +x '$DEPLOY_PATH'/deploy/scripts/*.sh"
+      - name: Deploy ${{ steps.meta.outputs.version }}
+        if: steps.meta.outputs.skip != 'true'
+        env:
+          # Short-lived: lets the server pull the private images during this job only.
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          IMAGE_PREFIX: ${{ steps.meta.outputs.prefix }}
+          GHCR_USER: ${{ github.actor }}
+        # The token goes over stdin, so it never shows in the server's process list or shell history.
+        run: |
+          printf '%s\n' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "read -r GHCR_TOKEN && export GHCR_TOKEN GHCR_USER='$GHCR_USER' IMAGE_PREFIX='$IMAGE_PREFIX' && \
+             '$DEPLOY_PATH/deploy/scripts/release-deploy.sh' '$VERSION'"
+      - name: Check the site answers
+        if: steps.meta.outputs.skip != 'true' && vars.DEPLOY_URL != ''
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS -o /dev/null "${{ vars.DEPLOY_URL }}"; then echo "✓ ${{ vars.DEPLOY_URL }} is up"; exit 0; fi
+            sleep 6
+          done
+          echo "::error::${{ vars.DEPLOY_URL }} does not answer"; exit 1

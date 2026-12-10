@@ -1,0 +1,30 @@
+# Public entry point. With a real domain in DOMAIN, Caddy gets and renews a Let's Encrypt
+# certificate by itself (ports 80 and 443 must be open). DOMAIN=":80" serves plain HTTP on the
+# server's IP for a first check before DNS is ready (then set COOKIE_SECURE=false).
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# The API directly: multi-GB uploads stream to it without passing through Node.
+	handle /api/* {
+		request_body {
+			max_size {$MAX_UPLOAD_MB}MB
+		}
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# www.<domain> redirects to the bare domain (needs its own DNS A record).
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

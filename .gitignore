@@ -7,3 +7,8 @@ next-env.d.ts
 *.tsbuildinfo
 
 .env
+.venv/
+*.db
+.ruff_cache/
+deploy/.env
+deploy/backups/

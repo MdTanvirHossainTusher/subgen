@@ -13,7 +13,7 @@ class Segment:
     end: float
     text: str
 
-    def shifted(self, offset: float) -> "Segment":
+    def shifted(self, offset: float) -> Segment:
         return Segment(self.start + offset, self.end + offset, self.text)
 
 

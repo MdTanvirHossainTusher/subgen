@@ -1,0 +1,13 @@
+line-length = 120
+target-version = "py312"
+extend-exclude = ["alembic/versions"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+ignore = ["B008", "UP017", "UP047", "ASYNC230", "ASYNC109"]
+
+[lint.per-file-ignores]
+"tests/*" = ["E501", "B905"]
+
+[lint.isort]
+known-first-party = ["app", "tests"]
