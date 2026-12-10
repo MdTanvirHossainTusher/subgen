@@ -64,17 +64,19 @@ jobs:
       - run: npm run build
 
   images:
-    # The production images must build (both architectures are built on release).
+    # The production images must build for both architectures the release publishes.
     runs-on: ubuntu-latest
     strategy:
       matrix:
         context: [backend, frontend]
     steps:
       - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha,scope=ci-${{ matrix.context }}
           cache-to: type=gha,mode=max,scope=ci-${{ matrix.context }}

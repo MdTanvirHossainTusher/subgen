@@ -1,10 +1,13 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine AS deps
+# The build stages run natively on the build machine ($BUILDPLATFORM): their output is plain
+# JavaScript, and building Next.js under arm64 emulation crashes (SIGILL). Only the small run stage
+# is per-architecture (amd64 / arm64 for Oracle's Ampere servers).
+FROM --platform=$BUILDPLATFORM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
-FROM node:24-alpine AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
