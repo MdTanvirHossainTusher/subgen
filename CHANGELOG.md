@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/MdTanvirHossainTusher/subgen/compare/v1.1.0...v1.1.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* build web image natively so arm64 release builds succeed ([#6](https://github.com/MdTanvirHossainTusher/subgen/issues/6)) ([fd44f5c](https://github.com/MdTanvirHossainTusher/subgen/commit/fd44f5c648148699fbbca748b27ecc11f96bb08e))
+
 ## 1.1.0 (2026-12-10)
 
 
