@@ -65,6 +65,9 @@ def env(tmp_path, monkeypatch, template_db):
     monkeypatch.setenv("STRIPE_PAYMENT_LINK", "https://buy.stripe.com/test_123")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("OPENAI_API_KEY", "")
+    monkeypatch.setenv("POSTGRES_HOST", "")
+    monkeypatch.setenv("ADMIN_EMAIL", "")
+    monkeypatch.setenv("ADMIN_PASSWORD", "")
     _reset_caches()
     yield tmp_path
     _reset_caches()

@@ -19,7 +19,8 @@ x-app-env: &app-env
   APP_ENV: production
   PUBLIC_URL: ${PUBLIC_URL:?}
   SECRET_KEY: ${SECRET_KEY:?}
-  DATABASE_URL: postgresql+asyncpg://subgen:${POSTGRES_PASSWORD:?}@postgres:5432/subgen
+  POSTGRES_HOST: postgres
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
   DATA_DIR: /data
   COOKIE_SECURE: ${COOKIE_SECURE:-true}
   MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-4096}
@@ -30,6 +31,8 @@ x-app-env: &app-env
   PRO_MONTHLY_MINUTES: ${PRO_MONTHLY_MINUTES:-1200}
   PRO_PRICE_LABEL: ${PRO_PRICE_LABEL:-9 USD / month}
   DEFAULT_HOSTED_MODEL: ${DEFAULT_HOSTED_MODEL:-gemini-4-hydrogen}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   STRIPE_PAYMENT_LINK: ${STRIPE_PAYMENT_LINK:-}
@@ -95,7 +98,7 @@ services:
   migrate:
     image: ${SUBGEN_API_IMAGE:-subgen-api:local}
     build: ../backend
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.bootstrap"]
     environment: *app-env
     restart: "no"
     depends_on:

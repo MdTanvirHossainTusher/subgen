@@ -188,3 +188,11 @@ def test_check_response_messages():
     assert not exc.value.permanent and "Quota exceeded" in str(exc.value)
 
     check_response(httpx.Response(200, request=req), "Gemini")
+
+
+def test_database_url_from_postgres_parts():
+    from app.settings import Settings
+
+    s = Settings(postgres_host="db", postgres_password="p@ss:w/rd", _env_file=None)
+    assert s.database_url == "postgresql+asyncpg://subgen:p%40ss%3Aw%2Frd@db:5432/subgen"
+    assert Settings(_env_file=None).database_url.startswith("sqlite")

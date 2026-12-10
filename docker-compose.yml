@@ -10,12 +10,14 @@ x-api-env: &api-env
   APP_ENV: development
   PUBLIC_URL: http://localhost:${WEB_PORT:-3000}
   SECRET_KEY: ${SECRET_KEY:-local-dev-secret-0123456789abcdef0123456789}
-  DATABASE_URL: postgresql+asyncpg://subgen:subgen@postgres:5432/subgen
+  POSTGRES_HOST: postgres
   DATA_DIR: /data
   SMTP_HOST: mailpit
   SMTP_PORT: "1025"
   SMTP_STARTTLS: "false"
   MAIL_FROM: SubGen <no-reply@subgen.local>
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   STRIPE_PAYMENT_LINK: ${STRIPE_PAYMENT_LINK:-}
@@ -34,7 +36,7 @@ services:
     environment:
       POSTGRES_DB: subgen
       POSTGRES_USER: subgen
-      POSTGRES_PASSWORD: subgen
+      POSTGRES_HOST_AUTH_METHOD: trust  # local only: the database port is not published
     volumes:
       - pg-data:/var/lib/postgresql
     healthcheck:
@@ -46,7 +48,7 @@ services:
   migrate:
     build: ./backend
     image: subgen-api:local
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m app.bootstrap"]
     environment: *api-env
     depends_on:
       postgres:

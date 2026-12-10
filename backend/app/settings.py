@@ -9,7 +9,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_SECRET = "dev-insecure-secret-change-me-0123456789abcdef"
@@ -25,6 +25,13 @@ class Settings(BaseSettings):
     secret_key: str = DEV_SECRET
 
     database_url: str = "sqlite+aiosqlite:///./subgen-dev.db"
+    # Alternative to DATABASE_URL: with POSTGRES_HOST set, the URL is built from these parts (the
+    # password is escaped), so compose files and .env never hold a URL with a password in it.
+    postgres_host: str = ""
+    postgres_port: int = 5432
+    postgres_user: str = "subgen"
+    postgres_password: str = ""
+    postgres_db: str = "subgen"
     data_dir: Path = Path("/tmp/subgen-data")
 
     # Optional S3-compatible object storage (e.g. OCI Object Storage's S3 API). Empty = local disk.
@@ -56,6 +63,11 @@ class Settings(BaseSettings):
     default_hosted_model: str = "gemini-4-hydrogen"
 
     # Auth
+    # The admin account (Admin page: plan prices and limits). Created or updated by `python -m
+    # app.bootstrap` after each migration; keep the password only in .env / deploy/.env.
+    admin_email: str = ""
+    admin_password: str = ""
+
     session_days: int = 30
     require_email_verification: bool = True
     cookie_secure: bool = False
@@ -100,6 +112,17 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @model_validator(mode="after")
+    def _postgres_parts(self) -> Settings:
+        if self.postgres_host:
+            from sqlalchemy.engine import URL
+
+            self.database_url = URL.create(
+                "postgresql+asyncpg", username=self.postgres_user, password=self.postgres_password or None,
+                host=self.postgres_host, port=self.postgres_port, database=self.postgres_db,
+            ).render_as_string(hide_password=False)
+        return self
 
     def validate_for_production(self) -> None:
         if not self.is_production:
