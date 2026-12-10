@@ -17,6 +17,7 @@ from ..catalog import KEY_HELP, ModelInfo, get_model, models
 from ..db import get_session
 from ..deps import client_ip, current_user, current_user_optional, upload_limiter, verified_user
 from ..models import ACTIVE_STATUSES, Job, JobStatus, User, new_id, utcnow
+from ..pricing import get_pricing
 from ..security import encrypt_secret
 from ..settings import get_settings
 from ..storage import get_storage, safe_filename
@@ -71,7 +72,7 @@ async def _resolve(session: AsyncSession, user: User, model_id: str, mode: str,
         if not hosted_available(model):
             raise HTTPException(status_code=400, detail=f"{model.label} is not available as a hosted model.")
         used = await hosted_minutes_used(session, user.id)
-        if used >= get_settings().pro_monthly_minutes:
+        if used >= (await get_pricing(session)).pro_monthly_minutes:
             raise HTTPException(status_code=402, detail="You have used this month's Pro minutes. "
                                                         "Use your own API key until next month.")
         return model, True, None
@@ -114,7 +115,7 @@ async def create_jobs(
             raise HTTPException(status_code=413, detail=f"{f.filename} is larger than {s.max_upload_mb} MB.")
         if f.size == 0:
             raise HTTPException(status_code=400, detail=f"{f.filename} is empty.")
-    limit = s.pro_max_active_jobs if user.is_pro else s.free_max_active_jobs
+    limit = (await get_pricing(session)).max_active_jobs(user.is_pro)
     if await _active_count(session, user.id) + len(files) > limit:
         raise HTTPException(status_code=429, detail=f"You can have {limit} videos in progress at a time. "
                                                     "Wait for some to finish.")
@@ -188,13 +189,12 @@ class RetryBody(BaseModel):
 @router.post("/jobs/{job_id}/retry")
 async def retry_job(job_id: str, body: RetryBody, user: User = Depends(verified_user),
                     session: AsyncSession = Depends(get_session)) -> dict:
-    s = get_settings()
     job = await _own_job(session, user, job_id)
     if job.status not in (JobStatus.FAILED.value, JobStatus.CANCELED.value):
         raise HTTPException(status_code=409, detail="Only failed or canceled jobs can be retried.")
     if job.video_deleted or not get_storage().exists(job.video_key):
         raise HTTPException(status_code=410, detail="The video was already removed. Upload it again.")
-    limit = s.pro_max_active_jobs if user.is_pro else s.free_max_active_jobs
+    limit = (await get_pricing(session)).max_active_jobs(user.is_pro)
     if await _active_count(session, user.id) >= limit:
         raise HTTPException(status_code=429, detail=f"You can have {limit} videos in progress at a time.")
     model_id = body.model or job.model

@@ -16,6 +16,8 @@ A product of [designfly24.com](https://designfly24.com), built by Snow.
 - **Many videos at once:** parallel uploads with progress, a PostgreSQL job queue
   (`FOR UPDATE SKIP LOCKED`), several jobs per worker, chunks of one job transcribed in parallel,
   crash recovery with leases and resume, retries with backoff, cancel and retry.
+- **Admin page:** the account from `ADMIN_EMAIL` / `ADMIN_PASSWORD` (set in `.env`, never committed)
+  changes the Pro price, payment link, minutes and job limits at run time; other users get 403.
 - **Storage policy:** videos are deleted as soon as their subtitles exist; `.srt` files are kept until
   the user deletes them.
 - **Reliable email:** a transactional outbox delivers verification, reset and billing emails.

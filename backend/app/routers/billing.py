@@ -23,6 +23,7 @@ from .. import outbox
 from ..db import get_session
 from ..deps import current_user, verified_user
 from ..models import Plan, StripeEvent, User
+from ..pricing import get_pricing
 from ..settings import get_settings
 
 logger = logging.getLogger("subgen.billing")
@@ -32,29 +33,32 @@ PRO_STATUSES = {"active", "trialing", "past_due"}  # past_due: Stripe is still r
 
 
 @router.get("")
-async def billing_status(user: User = Depends(current_user)) -> dict:
+async def billing_status(user: User = Depends(current_user),
+                         session: AsyncSession = Depends(get_session)) -> dict:
     s = get_settings()
+    p = await get_pricing(session)
     return {
         "plan": user.plan,
         "subscription_status": user.subscription_status,
         "current_period_end": user.current_period_end.isoformat() if user.current_period_end else None,
-        "checkout_available": bool(s.stripe_payment_link),
+        "checkout_available": bool(p.stripe_payment_link),
         "portal_available": bool(s.stripe_secret_key and user.stripe_customer_id),
-        "price_label": s.pro_price_label,
-        "monthly_minutes": s.pro_monthly_minutes,
+        "price_label": p.pro_price_label,
+        "monthly_minutes": p.pro_monthly_minutes,
     }
 
 
 @router.post("/checkout")
-async def checkout(user: User = Depends(verified_user)) -> dict:
-    s = get_settings()
-    if not s.stripe_payment_link:
+async def checkout(user: User = Depends(verified_user),
+                   session: AsyncSession = Depends(get_session)) -> dict:
+    link = (await get_pricing(session)).stripe_payment_link
+    if not link:
         raise HTTPException(status_code=503, detail="Payments are not set up yet.")
     if user.is_pro:
         raise HTTPException(status_code=409, detail="You already have SubGen Pro.")
     query = urlencode({"client_reference_id": user.id, "prefilled_email": user.email})
-    sep = "&" if "?" in s.stripe_payment_link else "?"
-    return {"url": f"{s.stripe_payment_link}{sep}{query}"}
+    sep = "&" if "?" in link else "?"
+    return {"url": f"{link}{sep}{query}"}
 
 
 @router.post("/portal")

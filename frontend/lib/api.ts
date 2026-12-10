@@ -69,6 +69,7 @@ export type User = {
   minutes_used: number;
   minutes_quota: number;
   max_active_jobs: number;
+  is_admin: boolean;
 };
 
 export type PublicConfig = {

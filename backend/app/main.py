@@ -12,14 +12,17 @@ import os
 import shutil
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import db
+from .db import get_session
 from .deps import CSRF_HEADER
-from .routers import auth, billing, jobs, oauth
+from .pricing import get_pricing
+from .routers import admin, auth, billing, jobs, oauth
 from .settings import get_settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -92,17 +95,18 @@ def create_app() -> FastAPI:
         return result if ok_db else JSONResponse(result, status_code=503)
 
     @app.get("/api/config")
-    async def public_config() -> dict:
+    async def public_config(session: AsyncSession = Depends(get_session)) -> dict:
         """Everything the web app needs at runtime (so one image works for every deployment)."""
+        p = await get_pricing(session)
         return {
             "version": s.app_version,
             "oauth_providers": oauth.enabled_providers(),
             "require_email_verification": s.require_email_verification,
-            "billing_enabled": bool(s.stripe_payment_link),
-            "pro_price_label": s.pro_price_label,
-            "pro_monthly_minutes": s.pro_monthly_minutes,
-            "free_max_active_jobs": s.free_max_active_jobs,
-            "pro_max_active_jobs": s.pro_max_active_jobs,
+            "billing_enabled": bool(p.stripe_payment_link),
+            "pro_price_label": p.pro_price_label,
+            "pro_monthly_minutes": p.pro_monthly_minutes,
+            "free_max_active_jobs": p.free_max_active_jobs,
+            "pro_max_active_jobs": p.pro_max_active_jobs,
             "max_upload_mb": s.max_upload_mb,
             "donate_url": s.donate_url,
             "author": {"name": s.author_name, "linkedin": s.author_linkedin_url,
@@ -111,6 +115,7 @@ def create_app() -> FastAPI:
         }
 
     app.include_router(auth.router)
+    app.include_router(admin.router)
     app.include_router(oauth.router)
     app.include_router(jobs.router)
     app.include_router(billing.router)

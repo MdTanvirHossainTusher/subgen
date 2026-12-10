@@ -23,6 +23,10 @@ COOKIE_SECURE=$secure
 SECRET_KEY=$(rand 64)
 POSTGRES_PASSWORD=$(rand 32)
 
+# ---- Admin account (Admin page: prices and limits). Created/updated on every deploy. ----
+ADMIN_EMAIL=
+ADMIN_PASSWORD=
+
 # ---- Images (set by release-deploy.sh; empty = build on this server) ----
 SUBGEN_API_IMAGE=
 SUBGEN_WEB_IMAGE=

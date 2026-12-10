@@ -78,3 +78,9 @@ upload_limiter = RateLimiter(limit=120, window_seconds=60)
 
 def limit_auth(request: Request) -> None:
     auth_limiter.check(client_ip(request))
+
+
+async def admin_user(user: User = Depends(current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admins only.")
+    return user

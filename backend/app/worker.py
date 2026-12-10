@@ -26,6 +26,7 @@ from .engines.base import EngineError
 from .engines.factory import build_engine
 from .models import ACTIVE_STATUSES, Job, JobStatus, User, utcnow
 from .pipeline import JobSpec, PermanentJobError, Update, process_job
+from .pricing import get_pricing
 from .security import decrypt_secret
 from .settings import get_settings
 from .storage import get_storage
@@ -133,8 +134,9 @@ async def run_job(job_id: str) -> None:
             return
         async with sessionmaker()() as session:
             used = await hosted_minutes_used(session, user_id, exclude_job=job_id)
-        if used + duration / 60 > s.pro_monthly_minutes:
-            left = max(0, s.pro_monthly_minutes - used)
+            quota = (await get_pricing(session)).pro_monthly_minutes
+        if used + duration / 60 > quota:
+            left = max(0, quota - used)
             raise PermanentJobError(
                 f"This video is {duration / 60:.0f} min but only {left:.0f} min of your monthly Pro "
                 "allowance is left. Use your own API key for it, or wait for next month.")

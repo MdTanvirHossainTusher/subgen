@@ -15,6 +15,7 @@ export default function TopBar() {
         <Link href="/" className="wordmark" aria-label="SubGen home">Sub<span>Gen</span></Link>
         <nav className="topnav" aria-label="Main">
           <Link href="/pricing">Pricing</Link>
+          {!loading && user?.is_admin && <Link href="/admin">Admin</Link>}
           {!loading && user && <Link href="/account">Account</Link>}
           {!loading && !user && <Link href="/login">Sign in</Link>}
           {!loading && !user && <Link href="/signup" className="nav-cta">Sign up</Link>}

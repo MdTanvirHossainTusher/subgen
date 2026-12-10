@@ -12,6 +12,7 @@ from .. import outbox
 from ..db import get_session
 from ..deps import SESSION_COOKIE, client_ip, current_user, email_limiter, limit_auth
 from ..models import ACTIVE_STATUSES, AuthSession, EmailToken, Job, User, utcnow
+from ..pricing import get_pricing
 from ..security import (
     DUMMY_HASH,
     aware,
@@ -34,7 +35,7 @@ def normalize_email(email: str) -> str:
 
 
 async def user_public(session: AsyncSession, user: User) -> dict:
-    s = get_settings()
+    p = await get_pricing(session)
     return {
         "id": user.id,
         "email": user.email,
@@ -45,8 +46,9 @@ async def user_public(session: AsyncSession, user: User) -> dict:
         "subscription_status": user.subscription_status,
         "current_period_end": user.current_period_end.isoformat() if user.current_period_end else None,
         "minutes_used": round(await hosted_minutes_used(session, user.id), 1),
-        "minutes_quota": s.pro_monthly_minutes if user.is_pro else 0,
-        "max_active_jobs": s.pro_max_active_jobs if user.is_pro else s.free_max_active_jobs,
+        "minutes_quota": p.pro_monthly_minutes if user.is_pro else 0,
+        "max_active_jobs": p.max_active_jobs(user.is_pro),
+        "is_admin": user.is_admin,
     }
 
 

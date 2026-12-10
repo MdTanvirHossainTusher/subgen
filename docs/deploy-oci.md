@@ -50,6 +50,7 @@ Open `https://subgen.example.com`. Caddy fetches the certificate within a minute
 
 | Setting | What to put |
 |---|---|
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The admin account, created (or updated) on every deploy. Sign in with it and open **Admin** to set the Pro price label, Stripe Payment Link, Pro minutes and job limits; these override the matching settings below. Only admins can open it. |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY` | Keys used for **Pro** users' hosted models. Free users paste their own. |
 | `STRIPE_PAYMENT_LINK` | Stripe Dashboard → Product catalog → add "SubGen Pro" with a recurring price → **Create payment link**. In the link's *After payment* settings, redirect to `https://<domain>/account?checkout=success`. |
 | `STRIPE_WEBHOOK_SECRET` | Stripe → Developers → Webhooks → endpoint `https://<domain>/api/billing/webhook`, events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copy the signing secret (`whsec_…`). |
