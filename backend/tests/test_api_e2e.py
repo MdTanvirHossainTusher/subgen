@@ -56,11 +56,11 @@ def test_full_job_lifecycle(client, sample_video):
     with sample_video.open("rb") as f:
         resp = client.post(
             "/api/jobs",
-            files={"file": ("sample.mp4", f, "video/mp4")},
+            files={"files": ("sample.mp4", f, "video/mp4")},
             data={"engine": "mock", "chunk_seconds": "10"},
         )
     assert resp.status_code == 201, resp.text
-    job_id = resp.json()["id"]
+    job_id = resp.json()[0]["id"]
 
     job = _wait_for(client, job_id)
     assert job["status"] == "done", job.get("error")
@@ -86,7 +86,7 @@ def test_full_job_lifecycle(client, sample_video):
 def test_rejects_bad_extension(client):
     resp = client.post(
         "/api/jobs",
-        files={"file": ("evil.exe", b"xx", "application/octet-stream")},
+        files={"files": ("evil.exe", b"xx", "application/octet-stream")},
         data={"engine": "mock"},
     )
     assert resp.status_code == 400
@@ -96,7 +96,7 @@ def test_gemini_requires_key(client, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     resp = client.post(
         "/api/jobs",
-        files={"file": ("a.mp4", b"xx", "video/mp4")},
+        files={"files": ("a.mp4", b"xx", "video/mp4")},
         data={"engine": "gemini"},
     )
     assert resp.status_code == 400
@@ -107,10 +107,10 @@ def test_srt_download_before_ready_conflicts(client, sample_video):
     with sample_video.open("rb") as f:
         resp = client.post(
             "/api/jobs",
-            files={"file": ("sample.mp4", f, "video/mp4")},
+            files={"files": ("sample.mp4", f, "video/mp4")},
             data={"engine": "mock", "chunk_seconds": "10"},
         )
-    job_id = resp.json()["id"]
+    job_id = resp.json()[0]["id"]
     r = client.get(f"/api/jobs/{job_id}/srt")
     assert r.status_code in (200, 409)  # 409 if pipeline hasn't written yet
     _wait_for(client, job_id)
