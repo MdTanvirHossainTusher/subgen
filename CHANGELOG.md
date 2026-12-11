@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/MdTanvirHossainTusher/subgen/compare/v1.2.0...v1.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **web:** keep only the github link in the footer ([#11](https://github.com/MdTanvirHossainTusher/subgen/issues/11)) ([d0b2009](https://github.com/MdTanvirHossainTusher/subgen/commit/d0b2009d6ec2755c069ddbf7fb4d8efd361f6663))
+
 ## [1.2.0](https://github.com/MdTanvirHossainTusher/subgen/compare/v1.1.1...v1.2.0) (2026-12-11)
 
 
