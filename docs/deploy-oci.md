@@ -29,7 +29,7 @@ One-time setup (the ERP must already be deployed with its shared-proxy support):
    sudo mkdir -p /opt/subgen && sudo chown ubuntu: /opt/subgen
    git clone https://github.com/MdTanvirHossainTusher/subgen.git /opt/subgen && cd /opt/subgen
    ./deploy/scripts/init-env.sh getsubgen.com
-   nano deploy/.env    # PROXY=shared, ADMIN_EMAIL/ADMIN_PASSWORD, SMTP_PASSWORD, keys, Stripe…
+   nano deploy/.env    # PROXY=shared, ADMIN_EMAIL/ADMIN_PASSWORD, SMTP_USERNAME/SMTP_PASSWORD, keys, Stripe…
    ./deploy/scripts/deploy.sh
    ```
    Docker, the firewall and swap are already set up by the ERP's `server-setup.sh`.
@@ -90,21 +90,24 @@ Open `https://getsubgen.com`. Caddy fetches the certificate within a minute.
 | `STRIPE_SECRET_KEY` | A restricted key with *Customer portal: write* (lets users manage billing). Enable the customer portal in Stripe → Settings → Billing → Customer portal. |
 | `GOOGLE_CLIENT_ID/SECRET` | Google Cloud Console → APIs & Services → Credentials → OAuth client (Web). Redirect URI `https://getsubgen.com/api/auth/oauth/google/callback`. |
 | `GITHUB_CLIENT_ID/SECRET` | GitHub → Settings → Developer settings → OAuth Apps. Callback `https://getsubgen.com/api/auth/oauth/github/callback`. |
-| `SMTP_PASSWORD` | Emails come from `noreply@getsubgen.com` through **Resend** (already filled in: `smtp.resend.com`, user `resend`). See [Email](#email). Without it, users can't confirm their email. |
+| `SMTP_PASSWORD` | Emails come from `noreply@getsubgen.com` through **Brevo** (`SMTP_USERNAME` = your Brevo SMTP login, `SMTP_PASSWORD` = an SMTP key). See [Email](#email). Without it, users can't confirm their email. |
 | `DONATE_URL` | The Donate button in the top bar appears when set. |
 
 After editing: `./deploy/scripts/deploy.sh`.
 
 ## Email
 
-`noreply@getsubgen.com` is only a sender address: it needs no mailbox and no password of its own. An
-email provider sends on the domain's behalf once DNS proves you own it:
+`noreply@getsubgen.com` is only a sender address: it needs no mailbox and no password of its own.
+**Brevo** (the same account as the ERP; free tier 300 emails/day) sends on the domain's behalf once
+DNS proves you own it:
 
-1. Sign up at <https://resend.com> (free tier: 3,000 emails/month, 100/day) → **Domains → Add domain**
-   `getsubgen.com`. Choose **Sign in to Cloudflare** to add the DNS records automatically (or copy the
-   MX/TXT records into Cloudflare DNS by hand). Wait until it shows *Verified*.
-2. **API Keys → Create** (permission *Sending access*, domain getsubgen.com).
-3. Put the key in `deploy/.env` as `SMTP_PASSWORD=re_…` and run `./deploy/scripts/deploy.sh`.
+1. Brevo → **Senders, Domains & Dedicated IPs → Domains → Add a domain** → `getsubgen.com`. Choose
+   the automatic Cloudflare setup (or copy the brevo-code TXT, DKIM and DMARC records into Cloudflare
+   DNS by hand, DNS only). Wait until it shows *Authenticated*.
+2. Brevo → **SMTP & API → SMTP**: note the **Login** (`…@smtp-brevo.com`) and click
+   **Generate a new SMTP key** (name it "SubGen").
+3. In `deploy/.env`: `SMTP_USERNAME=<login>` and `SMTP_PASSWORD=<SMTP key>` (host
+   `smtp-relay.brevo.com`, port 587 and `MAIL_FROM` are already set), then `./deploy/scripts/deploy.sh`.
 
 The same values in the local `.env` (plus `SMTP_STARTTLS=true`) send real mail from
 `docker compose up` too; without them local mail goes to Mailpit at http://localhost:8025.
