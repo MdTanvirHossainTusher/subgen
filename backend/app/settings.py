@@ -97,9 +97,7 @@ class Settings(BaseSettings):
     # Public links shown in the UI.
     donate_url: str = ""
     author_name: str = "Snow"
-    author_linkedin_url: str = ""
     author_github_url: str = "https://github.com/MdTanvirHossainTusher"
-    author_website_url: str = "https://designfly24.com"
     company_name: str = "designfly24.com"
     company_url: str = "https://designfly24.com"
 

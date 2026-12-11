@@ -109,8 +109,7 @@ def create_app() -> FastAPI:
             "pro_max_active_jobs": p.pro_max_active_jobs,
             "max_upload_mb": s.max_upload_mb,
             "donate_url": s.donate_url,
-            "author": {"name": s.author_name, "linkedin": s.author_linkedin_url,
-                       "github": s.author_github_url, "website": s.author_website_url},
+            "author": {"name": s.author_name, "github": s.author_github_url},
             "company": {"name": s.company_name, "url": s.company_url},
         }
 

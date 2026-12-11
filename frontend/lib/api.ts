@@ -83,7 +83,7 @@ export type PublicConfig = {
   pro_max_active_jobs: number;
   max_upload_mb: number;
   donate_url: string;
-  author: { name: string; linkedin: string; github: string; website: string };
+  author: { name: string; github: string };
   company: { name: string; url: string };
 };
 
