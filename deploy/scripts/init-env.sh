@@ -53,11 +53,11 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 
 # ---- Email (verification and password reset need it) ----
-# Resend (resend.com, free tier): verify the domain there, then paste an API key as SMTP_PASSWORD.
-# noreply@ needs no mailbox and no password of its own: the provider's key authorises sending.
-SMTP_HOST=smtp.resend.com
+# Brevo (brevo.com, free tier): authenticate the domain there, then SMTP & API → SMTP gives the
+# login (…@smtp-brevo.com) and an SMTP key. noreply@ needs no mailbox or password of its own.
+SMTP_HOST=smtp-relay.brevo.com
 SMTP_PORT=587
-SMTP_USERNAME=resend
+SMTP_USERNAME=
 SMTP_PASSWORD=
 SMTP_STARTTLS=true
 MAIL_FROM=SubGen <noreply@${domain#:}>
