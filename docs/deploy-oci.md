@@ -91,7 +91,7 @@ Open `https://getsubgen.com`. Caddy fetches the certificate within a minute.
 | `GOOGLE_CLIENT_ID/SECRET` | Google Cloud Console → APIs & Services → Credentials → OAuth client (Web). Redirect URI `https://getsubgen.com/api/auth/oauth/google/callback`. |
 | `GITHUB_CLIENT_ID/SECRET` | GitHub → Settings → Developer settings → OAuth Apps. Callback `https://getsubgen.com/api/auth/oauth/github/callback`. |
 | `SMTP_PASSWORD` | Emails come from `noreply@getsubgen.com` through **Resend** (already filled in: `smtp.resend.com`, user `resend`). See [Email](#email). Without it, users can't confirm their email. |
-| `DONATE_URL`, `AUTHOR_LINKEDIN_URL` | The Donate button in the top bar and the LinkedIn icon in the footer appear when set. |
+| `DONATE_URL` | The Donate button in the top bar appears when set. |
 
 After editing: `./deploy/scripts/deploy.sh`.
 

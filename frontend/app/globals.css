@@ -54,9 +54,8 @@ a { color: var(--accent); }
 .footer-inner { max-width: 1040px; margin: 0 auto; padding: 22px 20px; display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--ink-soft); }
 .footer-brand a { font-weight: 600; }
 .footer-built { margin-top: 4px; display: flex; align-items: center; gap: 10px; }
-.footer-social { display: inline-flex; gap: 10px; }
-.footer-social a { color: var(--ink-soft); display: inline-flex; }
-.footer-social a:hover { color: var(--accent); }
+.footer-social { color: var(--ink-soft); display: inline-flex; }
+.footer-social:hover { color: var(--accent); }
 .footer-links { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .footer-links a { color: var(--ink-soft); }
 

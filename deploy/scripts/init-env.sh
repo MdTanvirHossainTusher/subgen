@@ -64,9 +64,7 @@ MAIL_FROM=SubGen <noreply@${domain#:}>
 
 # ---- Links ----
 DONATE_URL=
-AUTHOR_LINKEDIN_URL=
 AUTHOR_GITHUB_URL=https://github.com/MdTanvirHossainTusher
-AUTHOR_WEBSITE_URL=https://designfly24.com
 
 # ---- Capacity (2 OCPU / 12 GB Always Free shape) ----
 WORKER_REPLICAS=1
