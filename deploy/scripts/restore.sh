@@ -9,5 +9,5 @@ read -r -p "This replaces the current database and subtitles with $src. Type yes
 "${compose[@]}" stop api worker
 "${compose[@]}" exec -T postgres pg_restore -U subgen -d subgen --clean --if-exists < "$src/subgen.dump"
 "${compose[@]}" run --rm -T --no-deps --entrypoint sh api -c 'cd /data && tar -xzf -' < "$src/srt.tar.gz"
-"${compose[@]}" up -d
+./scripts/deploy.sh
 echo "✓ Restored $src"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Creates deploy/.env with fresh random secrets. Run once on the server:
 #
-#   ./deploy/scripts/init-env.sh subgen.example.com      # your domain (DNS A record → this server)
+#   ./deploy/scripts/init-env.sh getsubgen.com           # your domain (DNS A record → this server)
 #   ./deploy/scripts/init-env.sh :80                     # first test on the bare IP, plain HTTP
 #
 # Then edit deploy/.env to add API keys, Stripe, OAuth and SMTP settings.
@@ -17,6 +17,9 @@ else public_url="https://$domain"; secure=true; fi
 umask 077
 cat > .env <<ENV
 # ---- Required ----
+# PROXY=own: SubGen's own Caddy on ports 80/443. PROXY=shared: the server already runs another
+# app's Caddy (e.g. the ERP's erp-caddy) and it serves SubGen too (see docs/deploy-oci.md).
+PROXY=own
 DOMAIN=$domain
 PUBLIC_URL=$public_url
 COOKIE_SECURE=$secure
@@ -50,12 +53,14 @@ GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
 
 # ---- Email (verification and password reset need it) ----
-SMTP_HOST=
+# Resend (resend.com, free tier): verify the domain there, then paste an API key as SMTP_PASSWORD.
+# noreply@ needs no mailbox and no password of its own: the provider's key authorises sending.
+SMTP_HOST=smtp.resend.com
 SMTP_PORT=587
-SMTP_USERNAME=
+SMTP_USERNAME=resend
 SMTP_PASSWORD=
 SMTP_STARTTLS=true
-MAIL_FROM=SubGen <no-reply@$domain>
+MAIL_FROM=SubGen <noreply@${domain#:}>
 
 # ---- Links ----
 DONATE_URL=

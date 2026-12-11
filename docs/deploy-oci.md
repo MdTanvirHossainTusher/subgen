@@ -10,6 +10,35 @@ browser ──HTTPS──► Caddy ──/api/*──► api (FastAPI) ──►
                                                               outbox = emails)     in parallel
 ```
 
+## Production: getsubgen.com on the ERP's server
+
+SubGen shares the Oracle server that runs the Tesseract ERP (tesseracterp.com). Always Free allows
+2 OCPU / 12 GB of Ampere in total, so a second free server isn't possible; sharing costs nothing.
+The ERP's Caddy (`erp-caddy`) owns ports 80/443 and also serves getsubgen.com: SubGen runs with
+`PROXY=shared`, so its API and web app join the Docker network `edge` and `deploy.sh` writes the
+site file `/opt/edge/sites/subgen.caddy`. SubGen's CPU and memory are capped (`compose.shared.yml`)
+so long transcriptions don't slow the ERP down.
+
+One-time setup (the ERP must already be deployed with its shared-proxy support):
+
+1. **DNS** (Cloudflare → getsubgen.com → DNS → Records): `A getsubgen.com → <server IP>` and
+   `A www → <server IP>`, both **DNS only (grey cloud)**: Cloudflare's proxy caps uploads at 100 MB.
+2. **Install** (from your PC; `<key>` is `ssh-key-2026-11-24.key`):
+   ```bash
+   ssh -i <key> ubuntu@<server IP>
+   sudo mkdir -p /opt/subgen && sudo chown ubuntu: /opt/subgen
+   git clone https://github.com/MdTanvirHossainTusher/subgen.git /opt/subgen && cd /opt/subgen
+   ./deploy/scripts/init-env.sh getsubgen.com
+   nano deploy/.env    # PROXY=shared, ADMIN_EMAIL/ADMIN_PASSWORD, SMTP_PASSWORD, keys, Stripe…
+   ./deploy/scripts/deploy.sh
+   ```
+   Docker, the firewall and swap are already set up by the ERP's `server-setup.sh`.
+3. **GitHub** (subgen repo → Settings → Secrets and variables → Actions): the same `DEPLOY_HOST`,
+   `DEPLOY_SSH_KEY` and `DEPLOY_KNOWN_HOSTS` as the ERP repo, and the variable
+   `DEPLOY_URL=https://getsubgen.com`. From then on, merging a release PR deploys automatically.
+
+The sections below describe a standalone server of SubGen's own (`PROXY=own`, the default).
+
 ## 1. Create the server
 
 1. Sign up at <https://www.oracle.com/cloud/free/> (a card is needed for identity checks; Always
@@ -26,8 +55,12 @@ browser ──HTTPS──► Caddy ──/api/*──► api (FastAPI) ──►
      capacity is much better).
 3. **Networking → your VCN → Security list → Add ingress rules**: TCP 80, TCP 443 and UDP 443 from
    `0.0.0.0/0`.
-4. Point your domain's **A record** (and `www`) at the instance's public IP.
-   Reserve the IP (Networking → Reserved public IPs) so it never changes.
+4. Reserve the public IP so it never changes: Networking → IP management → Reserved public IPs,
+   then attach it to the instance's VNIC.
+5. **DNS at Cloudflare** (dash.cloudflare.com → getsubgen.com → DNS → Records): add
+   `A  getsubgen.com → <server IP>` and `A  www → <server IP>`, both **DNS only (grey cloud)**.
+   Cloudflare's proxy (orange cloud) caps uploads at 100 MB on the free plan, and SubGen takes
+   multi-GB videos; Caddy provides HTTPS itself.
 
 ## 2. Install SubGen
 
@@ -39,12 +72,12 @@ cd /opt/subgen
 sudo ./deploy/scripts/server-setup.sh     # firewall, Docker, swap, security updates, daily backup
 exit                                      # log in again so the docker group applies
 ssh ubuntu@<server-ip> && cd /opt/subgen
-./deploy/scripts/init-env.sh subgen.example.com
+./deploy/scripts/init-env.sh getsubgen.com
 nano deploy/.env                          # add keys, Stripe, OAuth, SMTP (see below)
 ./deploy/scripts/deploy.sh                # builds here the first time; later releases pull images
 ```
 
-Open `https://subgen.example.com`. Caddy fetches the certificate within a minute.
+Open `https://getsubgen.com`. Caddy fetches the certificate within a minute.
 
 ## 3. Configure `deploy/.env`
 
@@ -52,15 +85,30 @@ Open `https://subgen.example.com`. Caddy fetches the certificate within a minute
 |---|---|
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The admin account, created (or updated) on every deploy. Sign in with it and open **Admin** to set the Pro price label, Stripe Payment Link, Pro minutes and job limits; these override the matching settings below. Only admins can open it. |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY` | Keys used for **Pro** users' hosted models. Free users paste their own. |
-| `STRIPE_PAYMENT_LINK` | Stripe Dashboard → Product catalog → add "SubGen Pro" with a recurring price → **Create payment link**. In the link's *After payment* settings, redirect to `https://<domain>/account?checkout=success`. |
-| `STRIPE_WEBHOOK_SECRET` | Stripe → Developers → Webhooks → endpoint `https://<domain>/api/billing/webhook`, events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copy the signing secret (`whsec_…`). |
+| `STRIPE_PAYMENT_LINK` | Stripe Dashboard → Product catalog → add "SubGen Pro" with a recurring price → **Create payment link**. In the link's *After payment* settings, redirect to `https://getsubgen.com/account?checkout=success`. |
+| `STRIPE_WEBHOOK_SECRET` | Stripe → Developers → Webhooks → endpoint `https://getsubgen.com/api/billing/webhook`, events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`. Copy the signing secret (`whsec_…`). |
 | `STRIPE_SECRET_KEY` | A restricted key with *Customer portal: write* (lets users manage billing). Enable the customer portal in Stripe → Settings → Billing → Customer portal. |
-| `GOOGLE_CLIENT_ID/SECRET` | Google Cloud Console → APIs & Services → Credentials → OAuth client (Web). Redirect URI `https://<domain>/api/auth/oauth/google/callback`. |
-| `GITHUB_CLIENT_ID/SECRET` | GitHub → Settings → Developer settings → OAuth Apps. Callback `https://<domain>/api/auth/oauth/github/callback`. |
-| `SMTP_*`, `MAIL_FROM` | Any SMTP provider (OCI Email Delivery, Brevo, Resend, SES…). Without SMTP, verification and reset emails are only logged, so users can't confirm their email. |
+| `GOOGLE_CLIENT_ID/SECRET` | Google Cloud Console → APIs & Services → Credentials → OAuth client (Web). Redirect URI `https://getsubgen.com/api/auth/oauth/google/callback`. |
+| `GITHUB_CLIENT_ID/SECRET` | GitHub → Settings → Developer settings → OAuth Apps. Callback `https://getsubgen.com/api/auth/oauth/github/callback`. |
+| `SMTP_PASSWORD` | Emails come from `noreply@getsubgen.com` through **Resend** (already filled in: `smtp.resend.com`, user `resend`). See [Email](#email). Without it, users can't confirm their email. |
 | `DONATE_URL`, `AUTHOR_LINKEDIN_URL` | The Donate button in the top bar and the LinkedIn icon in the footer appear when set. |
 
 After editing: `./deploy/scripts/deploy.sh`.
+
+## Email
+
+`noreply@getsubgen.com` is only a sender address: it needs no mailbox and no password of its own. An
+email provider sends on the domain's behalf once DNS proves you own it:
+
+1. Sign up at <https://resend.com> (free tier: 3,000 emails/month, 100/day) → **Domains → Add domain**
+   `getsubgen.com`. Choose **Sign in to Cloudflare** to add the DNS records automatically (or copy the
+   MX/TXT records into Cloudflare DNS by hand). Wait until it shows *Verified*.
+2. **API Keys → Create** (permission *Sending access*, domain getsubgen.com).
+3. Put the key in `deploy/.env` as `SMTP_PASSWORD=re_…` and run `./deploy/scripts/deploy.sh`.
+
+The same values in the local `.env` (plus `SMTP_STARTTLS=true`) send real mail from
+`docker compose up` too; without them local mail goes to Mailpit at http://localhost:8025.
+To *receive* mail at the domain (e.g. support@getsubgen.com), use Cloudflare Email Routing.
 
 ## 4. Automatic releases and deploys
 
@@ -72,11 +120,12 @@ Set in GitHub → Settings → Secrets and variables → Actions:
 
 | Name | Kind | Value |
 |---|---|---|
-| `DEPLOY_HOST` | secret | server IP or domain (the deploy is skipped while this is empty) |
-| `DEPLOY_SSH_KEY` | secret | a private key whose public key is in `~ubuntu/.ssh/authorized_keys` |
+| `DEPLOY_HOST` | secret | the server's IP (the deploy is skipped while this is empty) |
+| `DEPLOY_SSH_KEY` | secret | the private key OCI gave you when creating the instance (`ssh-key-….key`) |
 | `DEPLOY_KNOWN_HOSTS` | secret | output of `ssh-keyscan <host>` |
 | `RELEASE_TOKEN` | secret | optional PAT, so release PRs also run CI |
-| `DEPLOY_USER` / `DEPLOY_PATH` / `DEPLOY_URL` | variables | default `ubuntu`, `/opt/subgen`; `https://<domain>` for the post-deploy check |
+| `DEPLOY_URL` | variable | `https://getsubgen.com` (checked after each deploy) |
+| `DEPLOY_USER` / `DEPLOY_PATH` | variables | optional; default `ubuntu`, `/opt/subgen` |
 
 Also enable *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests*.
 
