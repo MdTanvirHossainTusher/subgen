@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/MdTanvirHossainTusher/subgen/compare/v1.1.1...v1.2.0) (2026-12-11)
+
+
+### Features
+
+* getsubgen.com domain, resend email and shared proxy deploy ([#8](https://github.com/MdTanvirHossainTusher/subgen/issues/8)) ([16821e4](https://github.com/MdTanvirHossainTusher/subgen/commit/16821e40781dfbf36e30641efa670ad5a98d7331))
+
 ## [1.1.1](https://github.com/MdTanvirHossainTusher/subgen/compare/v1.1.0...v1.1.1) (2026-12-10)
 
 
