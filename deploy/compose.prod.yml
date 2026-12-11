@@ -48,7 +48,7 @@ x-app-env: &app-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
   SMTP_SSL: ${SMTP_SSL:-false}
-  MAIL_FROM: ${MAIL_FROM:-SubGen <no-reply@example.com>}
+  MAIL_FROM: ${MAIL_FROM:-SubGen <noreply@getsubgen.com>}
   REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
   DONATE_URL: ${DONATE_URL:-}
   AUTHOR_NAME: ${AUTHOR_NAME:-Snow}
@@ -62,9 +62,12 @@ x-app-env: &app-env
   S3_SECRET_KEY: ${S3_SECRET_KEY:-}
 
 services:
+  # Its own HTTPS entry point (PROXY=own). With PROXY=shared another app's Caddy on this server
+  # serves SubGen instead (compose.shared.yml) and this service is not started.
   caddy:
     <<: *restart
     image: caddy:2.10-alpine
+    profiles: [own-proxy]
     depends_on: [web, api]
     environment:
       DOMAIN: ${DOMAIN:?}

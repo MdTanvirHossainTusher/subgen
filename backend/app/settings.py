@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_starttls: bool = True
     smtp_ssl: bool = False
-    mail_from: str = "SubGen <no-reply@localhost>"
+    mail_from: str = "SubGen <noreply@getsubgen.com>"
 
     # Stripe: a Payment Link for the Pro subscription + webhook; the secret key opens the portal.
     stripe_payment_link: str = ""

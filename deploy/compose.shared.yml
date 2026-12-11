@@ -1,0 +1,29 @@
+# PROXY=shared: SubGen shares a server with another app whose Caddy already owns ports 80/443 (the
+# Tesseract ERP's erp-caddy). That Caddy serves the site file deploy.sh writes to /opt/edge/sites
+# and reaches the API and web app over the external "edge" network under these names. The limits
+# keep transcription from starving the other app.
+services:
+  api:
+    networks:
+      default:
+      edge:
+        aliases: [subgen-api]
+    mem_limit: 768m
+    cpus: 0.75
+  web:
+    networks:
+      default:
+      edge:
+        aliases: [subgen-web]
+    mem_limit: 384m
+    cpus: 0.5
+  worker:
+    mem_limit: 2g
+    cpus: 1.0
+  postgres:
+    mem_limit: 768m
+
+networks:
+  edge:
+    external: true
+    name: edge
